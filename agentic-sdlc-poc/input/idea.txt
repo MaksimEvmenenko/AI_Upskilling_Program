@@ -1,0 +1,1 @@
+Build a simple POC: fetch a log record from a local DynamoDB table and display the details to help investigate what happened.
