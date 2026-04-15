@@ -17,7 +17,8 @@ Each agent is invoked via the Claude Code sub-agent system using the definitions
 | 1    | `bd` | `input/idea.txt` | `artifacts/pbis.json` |
 | 2    | `architect` | `artifacts/pbis.json` | `artifacts/architecture.json` |
 | 3    | `developer` | `artifacts/architecture.json` | `artifacts/project/` (full Gradle project) |
-| 4    | `reviewer` | `artifacts/project/` + `artifacts/pbis.json` | `artifacts/review_report.md` |
+| 4    | `qa` | `src/main/` + `artifacts/pbis.json` | `src/test/` (unit tests) |
+| 5    | `reviewer` | `artifacts/project/` + `artifacts/pbis.json` | `artifacts/review_report.md` |
 
 To re-run from a specific stage, edit the relevant input artifact and invoke the corresponding agent. All agents output only their defined format (JSON or code or bullet points) — no prose.
 
@@ -65,6 +66,6 @@ To add a new table: add a subfolder under `scripts/`, add setup + populate scrip
 
 ## Extending the Pipeline
 
-To add a new SDLC stage (e.g., a QA agent), create a new file in `.claude/agents/` following the same frontmatter format (`name`, `description`) and update this table above. Agent definitions are intentionally minimal — role, task, output format only.
+To add a new SDLC stage, create a new file in `.claude/agents/` following the same frontmatter format (`name`, `description`) and update this table above. Agent definitions are intentionally minimal — role, task, output format only.
 
 To change the target technology (e.g., Node.js instead of Java), update the `developer.md` agent prompt and re-run from step 3.
