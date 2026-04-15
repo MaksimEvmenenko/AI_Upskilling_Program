@@ -4,6 +4,9 @@ plugins {
     id 'io.spring.dependency-management' version '1.1.4'
 }
 
+group = 'com.example'
+version = '0.0.1-SNAPSHOT'
+
 java {
 
     sourceCompatibility = JavaVersion.VERSION_17
@@ -33,13 +36,22 @@ tasks.named('test') {
 
 // ── DynamoDB Local tasks ──────────────────────────────────────────────────────
 
+// FIX 1: store outside build/ so ./gradlew clean does not delete the download
+def DYNAMO_LOCAL_DIR = file("${rootDir}/.dynamodb-local")
+def DYNAMO_PID_FILE  = file("${layout.buildDirectory.get()}/dynamodb.pid")
+
 tasks.register('startDynamoDBLocal') {
-    description = 'Downloads (if needed) and starts DynamoDB Local on port 8000'
+    // FIX 2: non-blocking — starts DynamoDB in the background and saves PID
+    description = 'Downloads (if needed) and starts DynamoDB Local on port 8000 in the background'
     group = 'dynamodb'
     doLast {
-        def dynamoDbLocalDir = file("${layout.buildDirectory.get()}/dynamodb-local")
-        downloadAndExtractDynamoDB(dynamoDbLocalDir)
-        startDynamoDBProcess(dynamoDbLocalDir).waitFor()
+        downloadAndExtractDynamoDB(DYNAMO_LOCAL_DIR)
+        def process = startDynamoDBProcess(DYNAMO_LOCAL_DIR)
+        DYNAMO_PID_FILE.parentFile.mkdirs()
+        DYNAMO_PID_FILE.text = process.pid().toString()
+        // FIX 3: poll the port instead of a fixed sleep
+        waitForDynamoDB(8000, 30)
+        println "DynamoDB Local started (PID: ${process.pid()}) on port 8000."
     }
 }
 
@@ -64,42 +76,53 @@ tasks.register('populateDynamoDBData') {
 }
 
 tasks.register('startDynamoDBLocalWithData') {
-    description = 'Downloads, starts DynamoDB Local, creates tables, and seeds sample data'
+    description = 'Starts DynamoDB Local, creates tables, seeds data, then keeps running (Ctrl+C to stop)'
     group = 'dynamodb'
     doLast {
-        def dynamoDbLocalDir = file("${layout.buildDirectory.get()}/dynamodb-local")
-        downloadAndExtractDynamoDB(dynamoDbLocalDir)
-        Process process = startDynamoDBProcess(dynamoDbLocalDir)
-
-        Thread.sleep(3000)
-
+        downloadAndExtractDynamoDB(DYNAMO_LOCAL_DIR)
+        Process process = startDynamoDBProcess(DYNAMO_LOCAL_DIR)
+        DYNAMO_PID_FILE.parentFile.mkdirs()
+        DYNAMO_PID_FILE.text = process.pid().toString()
+        // FIX 3: replace Thread.sleep(3000) with reliable port polling
+        waitForDynamoDB(8000, 30)
         exec {
             commandLine 'pwsh', '-File', './scripts/setup-local-dynamodb-tables.ps1', '-Endpoint', 'http://localhost:8000'
         }
         exec {
             commandLine 'pwsh', '-File', './scripts/populate-local-dynamodb-data.ps1', '-Endpoint', 'http://localhost:8000'
         }
-
         println "DynamoDB Local running on port 8000 with tables and data ready."
-        process.waitFor()
+        println "Press Ctrl+C to stop."
+        process.waitFor()   // intentionally blocks — keeps DynamoDB alive in Terminal 1
     }
 }
 
 tasks.register('stopDynamoDBLocal') {
-    description = 'Stops the DynamoDB Local process running on port 8000'
+    description = 'Stops the DynamoDB Local process'
     group = 'dynamodb'
     doLast {
-        exec {
-            commandLine 'pkill', '-f', 'DynamoDBLocal'
-            ignoreExitValue = true
+        // FIX 4: use PID file for a precise kill; fall back to pkill only if no PID file
+        if (DYNAMO_PID_FILE.exists()) {
+            def pid = DYNAMO_PID_FILE.text.trim()
+            exec {
+                commandLine 'kill', pid
+                ignoreExitValue = true
+            }
+            DYNAMO_PID_FILE.delete()
+            println "DynamoDB Local (PID: ${pid}) stopped."
+        } else {
+            exec {
+                commandLine 'pkill', '-f', 'DynamoDBLocal.jar'   // more specific pattern
+                ignoreExitValue = true
+            }
+            println "DynamoDB Local stopped."
         }
-        println "DynamoDB Local stopped."
     }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-def downloadAndExtractDynamoDB(dynamoDbLocalDir) {
+def downloadAndExtractDynamoDB(File dynamoDbLocalDir) {
     if (!dynamoDbLocalDir.exists()) {
         dynamoDbLocalDir.mkdirs()
         println "Downloading DynamoDB Local..."
@@ -108,10 +131,11 @@ def downloadAndExtractDynamoDB(dynamoDbLocalDir) {
                 .toURL().withInputStream { i -> tarFile.withOutputStream { it << i } }
         ant.untar(src: tarFile, dest: dynamoDbLocalDir, compression: 'gzip')
         tarFile.delete()
+        println "DynamoDB Local downloaded to ${dynamoDbLocalDir}."
     }
 }
 
-def startDynamoDBProcess(dynamoDbLocalDir) {
+def startDynamoDBProcess(File dynamoDbLocalDir) {
     println "Starting DynamoDB Local on port 8000..."
     return new ProcessBuilder(
             'java',
@@ -120,3 +144,20 @@ def startDynamoDBProcess(dynamoDbLocalDir) {
             '-sharedDb', '-port', '8000', '-inMemory'
     ).directory(dynamoDbLocalDir).inheritIO().start()
 }
+
+// FIX 3: poll TCP port until DynamoDB accepts connections (replaces Thread.sleep)
+def waitForDynamoDB(int port, int timeoutSeconds) {
+    println "Waiting for DynamoDB Local to be ready on port ${port}..."
+    def deadline = System.currentTimeMillis() + (timeoutSeconds * 1000L)
+    while (System.currentTimeMillis() < deadline) {
+        try {
+            new Socket('localhost', port).close()
+            println "DynamoDB Local is ready."
+            return
+        } catch (IOException ignored) {
+            Thread.sleep(500)
+        }
+    }
+    throw new GradleException("DynamoDB Local did not start within ${timeoutSeconds}s on port ${port}")
+}
+
