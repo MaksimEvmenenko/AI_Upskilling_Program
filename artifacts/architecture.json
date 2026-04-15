@@ -1,0 +1,163 @@
+{
+  "architecture": {
+    "components": [
+      {
+        "id": "comp-001",
+        "name": "CLI Entry Point",
+        "type": "entrypoint",
+        "description": "Spring Boot application main class configured as a CommandLineRunner. Accepts a record identifier as a command-line argument or prompts interactively if none is provided. Validates input and delegates to the service layer.",
+        "responsibilities": [
+          "Parse and validate command-line arguments",
+          "Display formatted output to stdout",
+          "Handle top-level error reporting and exit codes",
+          "Suppress raw stack traces from user-facing output"
+        ],
+        "relates_to": ["comp-002"]
+      },
+      {
+        "id": "comp-002",
+        "name": "LogRecordService",
+        "type": "service",
+        "description": "Spring service that contains the core business logic for retrieving a log record by its identifier. Translates DynamoDB responses into domain objects and throws typed exceptions on failure.",
+        "responsibilities": [
+          "Validate the record identifier before querying",
+          "Invoke the repository layer to fetch the record",
+          "Map DynamoDB attribute map to LogRecord domain object",
+          "Throw RecordNotFoundException when ID is not found",
+          "Throw DynamoConnectionException on connectivity failure"
+        ],
+        "relates_to": ["comp-001", "comp-003"]
+      },
+      {
+        "id": "comp-003",
+        "name": "LogRecordRepository",
+        "type": "repository",
+        "description": "Spring component that wraps the AWS SDK v2 DynamoDbClient. Executes GetItem requests against the local DynamoDB instance and returns raw attribute maps.",
+        "responsibilities": [
+          "Build and execute DynamoDB GetItem requests",
+          "Return the raw item attribute map to the service",
+          "Propagate SDK exceptions for connection and configuration errors"
+        ],
+        "relates_to": ["comp-002", "comp-004"]
+      },
+      {
+        "id": "comp-004",
+        "name": "DynamoDB Local",
+        "type": "external_datastore",
+        "description": "DynamoDB Local running as a standalone process on localhost:8000. Stores log records in a single table. No AWS account or network access required.",
+        "responsibilities": [
+          "Persist and serve log records",
+          "Accept standard DynamoDB API requests over HTTP on localhost"
+        ],
+        "relates_to": ["comp-003"]
+      },
+      {
+        "id": "comp-005",
+        "name": "DynamoDbConfig",
+        "type": "configuration",
+        "description": "Spring @Configuration class that creates and exposes a DynamoDbClient bean pointed at the local endpoint. Reads endpoint URL and table name from application.properties.",
+        "responsibilities": [
+          "Instantiate DynamoDbClient with local endpoint override",
+          "Expose table name as a configurable property",
+          "Fail fast with a descriptive message if required properties are absent"
+        ],
+        "relates_to": ["comp-003"]
+      },
+      {
+        "id": "comp-006",
+        "name": "GlobalExceptionHandler",
+        "type": "error_handling",
+        "description": "Centralised error handler invoked by the CLI entry point. Maps typed exceptions to human-readable messages and sets the appropriate JVM exit code.",
+        "responsibilities": [
+          "Map RecordNotFoundException to a user-friendly not-found message",
+          "Map DynamoConnectionException to a connectivity error message",
+          "Map validation errors to descriptive validation messages",
+          "Ensure exit code is non-zero for all fatal errors"
+        ],
+        "relates_to": ["comp-001"]
+      }
+    ],
+    "data_model": [
+      {
+        "entity": "LogRecord",
+        "description": "Domain object representing a single log record retrieved from DynamoDB.",
+        "fields": [
+          {
+            "name": "recordId",
+            "type": "String",
+            "description": "Primary key / partition key of the DynamoDB item. Supplied by the user.",
+            "dynamodb_attribute": "recordId",
+            "key": "partition_key"
+          },
+          {
+            "name": "timestamp",
+            "type": "String",
+            "description": "ISO-8601 timestamp of when the event was logged.",
+            "dynamodb_attribute": "timestamp"
+          },
+          {
+            "name": "eventDetails",
+            "type": "Map<String, Object>",
+            "description": "Arbitrary key-value pairs describing the event. Nested attributes are fully expanded on display.",
+            "dynamodb_attribute": "eventDetails"
+          },
+          {
+            "name": "additionalAttributes",
+            "type": "Map<String, Object>",
+            "description": "Any other attributes present on the DynamoDB item that are not part of the fixed schema.",
+            "dynamodb_attribute": "*"
+          }
+        ]
+      },
+      {
+        "entity": "DynamoDB Table: log_records",
+        "description": "Single DynamoDB Local table holding all log records.",
+        "partition_key": "recordId (String)",
+        "sort_key": "none",
+        "billing_mode": "PAY_PER_REQUEST (local only)"
+      }
+    ],
+    "tech_stack": [
+      {
+        "category": "Language",
+        "name": "Java",
+        "version": "17"
+      },
+      {
+        "category": "Framework",
+        "name": "Spring Boot",
+        "version": "3.x",
+        "notes": "Used as CommandLineRunner application; no embedded web server required (spring-boot-starter excluded or set to non-web profile)"
+      },
+      {
+        "category": "Build Tool",
+        "name": "Gradle",
+        "version": "8.x (Kotlin DSL)",
+        "notes": "build.gradle.kts; uses Spring Boot Gradle plugin"
+      },
+      {
+        "category": "Database",
+        "name": "DynamoDB Local",
+        "version": "latest",
+        "notes": "Runs as a standalone JAR on localhost:8000; no AWS credentials required; started externally before running the application"
+      },
+      {
+        "category": "AWS SDK",
+        "name": "AWS SDK for Java v2 — DynamoDB",
+        "artifact": "software.amazon.awssdk:dynamodb",
+        "version": "2.x",
+        "notes": "Configured with a custom endpoint override pointing to localhost:8000 and static dummy credentials for local use"
+      },
+      {
+        "category": "Configuration",
+        "name": "Spring application.properties",
+        "notes": "Holds: dynamodb.endpoint (default http://localhost:8000), dynamodb.table-name (default log_records), aws.region (default us-east-1)"
+      },
+      {
+        "category": "Testing",
+        "name": "JUnit 5 + Spring Boot Test",
+        "notes": "Unit tests for service and repository layers; integration test spins up DynamoDB Local in-process via the SQLite dialect or external process"
+      }
+    ]
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "pbis": [
+    {
+      "id": "PBI-001",
+      "title": "Fetch a single log record from local DynamoDB",
+      "description": "As an investigator, I want to query a local DynamoDB table by a record identifier so that I can retrieve the raw log data for a specific event.",
+      "acceptance_criteria": [
+        "Given a valid record ID, the system returns the matching log record from the local DynamoDB table.",
+        "Given an invalid or non-existent record ID, the system returns a clear error message.",
+        "The query targets a locally running DynamoDB instance (e.g., DynamoDB Local).",
+        "The fetched record includes all stored attributes without truncation."
+      ]
+    },
+    {
+      "id": "PBI-002",
+      "title": "Display log record details to the user",
+      "description": "As an investigator, I want to view the details of a fetched log record in a readable format so that I can understand what happened during the logged event.",
+      "acceptance_criteria": [
+        "All attributes of the fetched log record are displayed to the user.",
+        "The output is formatted in a human-readable way (e.g., key-value pairs or structured text).",
+        "Nested or complex attribute values are fully expanded and visible.",
+        "The display includes at minimum: record ID, timestamp, and event details."
+      ]
+    },
+    {
+      "id": "PBI-003",
+      "title": "Accept record identifier as user input",
+      "description": "As an investigator, I want to provide a log record identifier as input so that I can look up any specific record without modifying code.",
+      "acceptance_criteria": [
+        "The user can supply a record identifier via a command-line argument, prompt, or input field.",
+        "The application uses the provided identifier to perform the DynamoDB lookup.",
+        "An empty or missing identifier results in a descriptive validation message.",
+        "The input method is documented so another user can operate the tool without guidance."
+      ]
+    },
+    {
+      "id": "PBI-004",
+      "title": "Handle DynamoDB connection errors gracefully",
+      "description": "As an investigator, I want the tool to report connection or configuration problems clearly so that I can quickly diagnose environment issues rather than encountering an unhandled crash.",
+      "acceptance_criteria": [
+        "When the local DynamoDB instance is unreachable, the tool displays a clear error message indicating a connection failure.",
+        "When required configuration (e.g., table name, endpoint) is missing, the tool reports which configuration is absent.",
+        "The application exits with a non-zero status code on any fatal error.",
+        "No raw stack traces are shown to the user by default."
+      ]
+    }
+  ]
+}

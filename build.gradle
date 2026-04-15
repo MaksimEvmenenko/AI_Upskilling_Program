@@ -1,0 +1,122 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '3.2.5'
+    id 'io.spring.dependency-management' version '1.1.4'
+}
+
+java {
+
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencyManagement {
+    imports {
+        mavenBom 'software.amazon.awssdk:bom:2.25.40'
+    }
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter'
+    implementation 'software.amazon.awssdk:dynamodb'
+    implementation 'software.amazon.awssdk:url-connection-client'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
+// ── DynamoDB Local tasks ──────────────────────────────────────────────────────
+
+tasks.register('startDynamoDBLocal') {
+    description = 'Downloads (if needed) and starts DynamoDB Local on port 8000'
+    group = 'dynamodb'
+    doLast {
+        def dynamoDbLocalDir = file("${layout.buildDirectory.get()}/dynamodb-local")
+        downloadAndExtractDynamoDB(dynamoDbLocalDir)
+        startDynamoDBProcess(dynamoDbLocalDir).waitFor()
+    }
+}
+
+tasks.register('setupDynamoDBTables') {
+    description = 'Creates DynamoDB tables (requires DynamoDB Local running on port 8000)'
+    group = 'dynamodb'
+    doLast {
+        exec {
+            commandLine 'pwsh', '-File', './scripts/setup-local-dynamodb-tables.ps1', '-Endpoint', 'http://localhost:8000'
+        }
+    }
+}
+
+tasks.register('populateDynamoDBData') {
+    description = 'Seeds sample data into DynamoDB tables (requires DynamoDB Local running on port 8000)'
+    group = 'dynamodb'
+    doLast {
+        exec {
+            commandLine 'pwsh', '-File', './scripts/populate-local-dynamodb-data.ps1', '-Endpoint', 'http://localhost:8000'
+        }
+    }
+}
+
+tasks.register('startDynamoDBLocalWithData') {
+    description = 'Downloads, starts DynamoDB Local, creates tables, and seeds sample data'
+    group = 'dynamodb'
+    doLast {
+        def dynamoDbLocalDir = file("${layout.buildDirectory.get()}/dynamodb-local")
+        downloadAndExtractDynamoDB(dynamoDbLocalDir)
+        Process process = startDynamoDBProcess(dynamoDbLocalDir)
+
+        Thread.sleep(3000)
+
+        exec {
+            commandLine 'pwsh', '-File', './scripts/setup-local-dynamodb-tables.ps1', '-Endpoint', 'http://localhost:8000'
+        }
+        exec {
+            commandLine 'pwsh', '-File', './scripts/populate-local-dynamodb-data.ps1', '-Endpoint', 'http://localhost:8000'
+        }
+
+        println "DynamoDB Local running on port 8000 with tables and data ready."
+        process.waitFor()
+    }
+}
+
+tasks.register('stopDynamoDBLocal') {
+    description = 'Stops the DynamoDB Local process running on port 8000'
+    group = 'dynamodb'
+    doLast {
+        exec {
+            commandLine 'pkill', '-f', 'DynamoDBLocal'
+            ignoreExitValue = true
+        }
+        println "DynamoDB Local stopped."
+    }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+def downloadAndExtractDynamoDB(dynamoDbLocalDir) {
+    if (!dynamoDbLocalDir.exists()) {
+        dynamoDbLocalDir.mkdirs()
+        println "Downloading DynamoDB Local..."
+        def tarFile = file("${dynamoDbLocalDir}/dynamodb_local.tar.gz")
+        new URI('https://s3.us-west-2.amazonaws.com/dynamodb-local/dynamodb_local_latest.tar.gz')
+                .toURL().withInputStream { i -> tarFile.withOutputStream { it << i } }
+        ant.untar(src: tarFile, dest: dynamoDbLocalDir, compression: 'gzip')
+        tarFile.delete()
+    }
+}
+
+def startDynamoDBProcess(dynamoDbLocalDir) {
+    println "Starting DynamoDB Local on port 8000..."
+    return new ProcessBuilder(
+            'java',
+            "-Djava.library.path=${dynamoDbLocalDir}/DynamoDBLocal_lib",
+            '-jar', "${dynamoDbLocalDir}/DynamoDBLocal.jar",
+            '-sharedDb', '-port', '8000', '-inMemory'
+    ).directory(dynamoDbLocalDir).inheritIO().start()
+}
