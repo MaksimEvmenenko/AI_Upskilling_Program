@@ -36,12 +36,10 @@ tasks.named('test') {
 
 // ── DynamoDB Local tasks ──────────────────────────────────────────────────────
 
-// FIX 1: store outside build/ so ./gradlew clean does not delete the download
 def DYNAMO_LOCAL_DIR = file("${rootDir}/.dynamodb-local")
 def DYNAMO_PID_FILE  = file("${layout.buildDirectory.get()}/dynamodb.pid")
 
 tasks.register('startDynamoDBLocal') {
-    // FIX 2: non-blocking — starts DynamoDB in the background and saves PID
     description = 'Downloads (if needed) and starts DynamoDB Local on port 8000 in the background'
     group = 'dynamodb'
     doLast {
@@ -49,7 +47,6 @@ tasks.register('startDynamoDBLocal') {
         def process = startDynamoDBProcess(DYNAMO_LOCAL_DIR)
         DYNAMO_PID_FILE.parentFile.mkdirs()
         DYNAMO_PID_FILE.text = process.pid().toString()
-        // FIX 3: poll the port instead of a fixed sleep
         waitForDynamoDB(8000, 30)
         println "DynamoDB Local started (PID: ${process.pid()}) on port 8000."
     }
@@ -60,7 +57,7 @@ tasks.register('setupDynamoDBTables') {
     group = 'dynamodb'
     doLast {
         exec {
-            commandLine 'pwsh', '-File', './scripts/setup-local-dynamodb-tables.ps1', '-Endpoint', 'http://localhost:8000'
+            commandLine 'bash', './scripts/setup-local-dynamodb-tables.sh', 'http://localhost:8000'
         }
     }
 }
@@ -70,7 +67,7 @@ tasks.register('populateDynamoDBData') {
     group = 'dynamodb'
     doLast {
         exec {
-            commandLine 'pwsh', '-File', './scripts/populate-local-dynamodb-data.ps1', '-Endpoint', 'http://localhost:8000'
+            commandLine 'bash', './scripts/populate-local-dynamodb-data.sh', 'http://localhost:8000'
         }
     }
 }
@@ -83,13 +80,13 @@ tasks.register('startDynamoDBLocalWithData') {
         Process process = startDynamoDBProcess(DYNAMO_LOCAL_DIR)
         DYNAMO_PID_FILE.parentFile.mkdirs()
         DYNAMO_PID_FILE.text = process.pid().toString()
-        // FIX 3: replace Thread.sleep(3000) with reliable port polling
+
         waitForDynamoDB(8000, 30)
         exec {
-            commandLine 'pwsh', '-File', './scripts/setup-local-dynamodb-tables.ps1', '-Endpoint', 'http://localhost:8000'
+            commandLine 'bash', './scripts/setup-local-dynamodb-tables.sh', 'http://localhost:8000'
         }
         exec {
-            commandLine 'pwsh', '-File', './scripts/populate-local-dynamodb-data.ps1', '-Endpoint', 'http://localhost:8000'
+            commandLine 'bash', './scripts/populate-local-dynamodb-data.sh', 'http://localhost:8000'
         }
         println "DynamoDB Local running on port 8000 with tables and data ready."
         println "Press Ctrl+C to stop."
@@ -101,7 +98,6 @@ tasks.register('stopDynamoDBLocal') {
     description = 'Stops the DynamoDB Local process'
     group = 'dynamodb'
     doLast {
-        // FIX 4: use PID file for a precise kill; fall back to pkill only if no PID file
         if (DYNAMO_PID_FILE.exists()) {
             def pid = DYNAMO_PID_FILE.text.trim()
             exec {
@@ -137,24 +133,33 @@ def downloadAndExtractDynamoDB(File dynamoDbLocalDir) {
 
 def startDynamoDBProcess(File dynamoDbLocalDir) {
     println "Starting DynamoDB Local on port 8000..."
-    return new ProcessBuilder(
+    def pb = new ProcessBuilder(
             'java',
             "-Djava.library.path=${dynamoDbLocalDir}/DynamoDBLocal_lib",
             '-jar', "${dynamoDbLocalDir}/DynamoDBLocal.jar",
             '-sharedDb', '-port', '8000', '-inMemory'
-    ).directory(dynamoDbLocalDir).inheritIO().start()
+    ).directory(dynamoDbLocalDir)
+    pb.redirectInput(new File('/dev/null'))              // never suspend on terminal stdin
+    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT)  // show DynamoDB stdout in Gradle output
+    pb.redirectError(ProcessBuilder.Redirect.INHERIT)   // show DynamoDB stderr in Gradle output
+    return pb.start()
 }
 
-// FIX 3: poll TCP port until DynamoDB accepts connections (replaces Thread.sleep)
+// HTTP probe: waits until DynamoDB Local responds to a real HTTP request (not just TCP connect)
 def waitForDynamoDB(int port, int timeoutSeconds) {
     println "Waiting for DynamoDB Local to be ready on port ${port}..."
     def deadline = System.currentTimeMillis() + (timeoutSeconds * 1000L)
     while (System.currentTimeMillis() < deadline) {
         try {
-            new Socket('localhost', port).close()
+            def conn = (HttpURLConnection) new URL("http://127.0.0.1:${port}/").openConnection()
+            conn.connectTimeout = 1000
+            conn.readTimeout    = 1000
+            conn.requestMethod  = 'GET'
+            conn.responseCode   // forces a full HTTP round-trip; DynamoDB returns 4xx but that's fine
+            conn.disconnect()
             println "DynamoDB Local is ready."
             return
-        } catch (IOException ignored) {
+        } catch (Exception ignored) {
             Thread.sleep(500)
         }
     }
