@@ -6,9 +6,15 @@ import com.example.logviewer.repository.LogRecordRepository;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 @Service
 public class LogRecordService {
@@ -19,6 +25,67 @@ public class LogRecordService {
 
     public LogRecordService(LogRecordRepository repository) {
         this.repository = repository;
+    }
+
+    public String resolveDate(String input) {
+        if (input == null || input.isBlank()) throw new IllegalArgumentException("Date must not be blank.");
+        String s = input.trim().toLowerCase();
+        if (s.equals("today"))     return LocalDate.now().toString();
+        if (s.equals("yesterday")) return LocalDate.now().minusDays(1).toString();
+        try {
+            return LocalDate.parse(s, DateTimeFormatter.ISO_LOCAL_DATE).toString();
+        } catch (DateTimeParseException ignore) {
+            throw new IllegalArgumentException("Use 'today', 'yesterday', or YYYY-MM-DD. Got: " + input);
+        }
+    }
+
+    public List<LogRecord> getRecordsByDate(String dateQuery) {
+        String prefix = resolveDate(dateQuery);
+        List<LogRecord> result = new ArrayList<>();
+        for (Map<String, AttributeValue> item : repository.scanByDate(prefix)) {
+            result.add(mapToLogRecord(item));
+        }
+        return result;
+    }
+
+    public LogRecord saveRecord(LogRecord record) {
+        if (record.getRecordId() == null || record.getRecordId().isBlank()) {
+            record.setRecordId(UUID.randomUUID().toString());
+        }
+        if (record.getTimestamp() == null || record.getTimestamp().isBlank()) {
+            record.setTimestamp(java.time.Instant.now().toString());
+        }
+
+        Map<String, AttributeValue> item = new HashMap<>();
+        item.put("recordId", AttributeValue.fromS(record.getRecordId()));
+        item.put("timestamp", AttributeValue.fromS(record.getTimestamp()));
+
+        if (record.getEventDetails() != null && !record.getEventDetails().isEmpty()) {
+            item.put("eventDetails", AttributeValue.fromM(toAttributeMap(record.getEventDetails())));
+        }
+        if (record.getAdditionalAttributes() != null) {
+            record.getAdditionalAttributes().forEach((k, v) ->
+                    item.put(k, toAttributeValue(v)));
+        }
+
+        repository.save(item);
+        return record;
+    }
+
+    private Map<String, AttributeValue> toAttributeMap(Map<String, Object> map) {
+        Map<String, AttributeValue> result = new HashMap<>();
+        map.forEach((k, v) -> result.put(k, toAttributeValue(v)));
+        return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private AttributeValue toAttributeValue(Object value) {
+        if (value == null) return AttributeValue.fromNul(true);
+        if (value instanceof String s) return AttributeValue.fromS(s);
+        if (value instanceof Number n) return AttributeValue.fromN(n.toString());
+        if (value instanceof Boolean b) return AttributeValue.fromBool(b);
+        if (value instanceof Map<?, ?> m) return AttributeValue.fromM(toAttributeMap((Map<String, Object>) m));
+        return AttributeValue.fromS(value.toString());
     }
 
     public LogRecord getRecord(String recordId) {

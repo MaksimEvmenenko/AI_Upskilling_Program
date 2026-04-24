@@ -25,9 +25,13 @@ dependencyManagement {
 
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter'
+    implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'software.amazon.awssdk:dynamodb'
     implementation 'software.amazon.awssdk:url-connection-client'
+    implementation 'com.microsoft.semantic-kernel:semantickernel-api:1.4.3'
+    implementation 'com.microsoft.semantic-kernel:semantickernel-aiservices-openai:1.4.3'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+
 }
 
 tasks.named('test') {

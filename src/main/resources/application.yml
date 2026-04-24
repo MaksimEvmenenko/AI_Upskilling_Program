@@ -10,3 +10,8 @@ aws:
   region: us-east-1
   access-key: dummy
   secret-key: dummy
+logviewer:
+  azure-openai:
+    client-azureopenai-key:  ${AZURE_OPEN_AI_KEY}
+    client-azureopenai-endpoint: ${AZURE_OPEN_AI_ENDPOINT}
+    client-azureopenai-deployment-name:  ${AZURE_OPEN_AI_DEPLOYMENT_NAME}
