@@ -19,7 +19,7 @@ import java.util.UUID;
 @Service
 public class LogRecordService {
 
-    private static final Set<String> FIXED_FIELDS = Set.of("recordId", "timestamp", "eventDetails");
+    private static final Set<String> FIXED_FIELDS = Set.of("recordId", "date", "timestamp", "eventDetails");
 
     private final LogRecordRepository repository;
 
@@ -52,20 +52,23 @@ public class LogRecordService {
         if (record.getRecordId() == null || record.getRecordId().isBlank()) {
             record.setRecordId(UUID.randomUUID().toString());
         }
-        if (record.getTimestamp() == null || record.getTimestamp().isBlank()) {
-            record.setTimestamp(java.time.Instant.now().toString());
-        }
+        // date is the PK — required. Derive from timestamp if provided, otherwise use today.
+        String date = (record.getTimestamp() != null && record.getTimestamp().length() >= 10)
+                ? record.getTimestamp().substring(0, 10)
+                : LocalDate.now().toString();
 
         Map<String, AttributeValue> item = new HashMap<>();
-        item.put("recordId", AttributeValue.fromS(record.getRecordId()));
-        item.put("timestamp", AttributeValue.fromS(record.getTimestamp()));
+        item.put("recordId", AttributeValue.fromS(record.getRecordId()));  // SK
+        item.put("date", AttributeValue.fromS(date));                      // PK
 
+        if (record.getTimestamp() != null && !record.getTimestamp().isBlank()) {
+            item.put("timestamp", AttributeValue.fromS(record.getTimestamp()));
+        }
         if (record.getEventDetails() != null && !record.getEventDetails().isEmpty()) {
             item.put("eventDetails", AttributeValue.fromM(toAttributeMap(record.getEventDetails())));
         }
         if (record.getAdditionalAttributes() != null) {
-            record.getAdditionalAttributes().forEach((k, v) ->
-                    item.put(k, toAttributeValue(v)));
+            record.getAdditionalAttributes().forEach((k, v) -> item.put(k, toAttributeValue(v)));
         }
 
         repository.save(item);

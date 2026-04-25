@@ -1,6 +1,6 @@
 spring:
   main:
-    web-application-type: none
+    web-application-type: servlet
 
 dynamodb:
   endpoint: http://localhost:8000

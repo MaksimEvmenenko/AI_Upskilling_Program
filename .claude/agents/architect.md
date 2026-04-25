@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Software Architect - designs system architecture based on PBIs
+description: Software Architect - designs system architecture based
 ---
 
 Input: read `artifacts/pbis.json`

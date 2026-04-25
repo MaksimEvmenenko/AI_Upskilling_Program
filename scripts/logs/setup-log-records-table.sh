@@ -23,14 +23,23 @@ if echo "$EXISTING" | grep -qw "$TABLE_NAME"; then
   exit 0
 fi
 
+# Schema:
+#   PK  date      (String) – YYYY-MM-DD, enables efficient Query by date
+#   SK  recordId  (String) – unique per item within a day; timestamp is a regular attribute
 aws dynamodb create-table \
   --table-name "$TABLE_NAME" \
-  --attribute-definitions AttributeName=recordId,AttributeType=S \
-  --key-schema AttributeName=recordId,KeyType=HASH \
+  --attribute-definitions \
+      AttributeName=date,AttributeType=S \
+      AttributeName=recordId,AttributeType=S \
+  --key-schema \
+      AttributeName=date,KeyType=HASH \
+      AttributeName=recordId,KeyType=RANGE \
   --billing-mode PAY_PER_REQUEST \
   --endpoint-url "$ENDPOINT" \
   --region us-east-1 \
   --no-cli-pager
 
 echo "Table '$TABLE_NAME' created successfully."
+
+
 

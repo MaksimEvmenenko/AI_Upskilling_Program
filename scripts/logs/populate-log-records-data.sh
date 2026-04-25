@@ -9,15 +9,23 @@ export AWS_DEFAULT_REGION=us-east-1
 ENDPOINT="${1:-http://localhost:8000}"
 TABLE_NAME="log_records"
 
+# Resolve today and yesterday as actual YYYY-MM-DD strings before any DynamoDB calls.
+# macOS uses -v-1d; Linux/GNU uses -d yesterday — try macOS first, fall back to GNU.
+TODAY=$(date -u +%Y-%m-%d)
+YESTERDAY=$(date -u -v-1d +%Y-%m-%d 2>/dev/null || date -u -d 'yesterday' +%Y-%m-%d)
+
 echo "Populating '$TABLE_NAME' with sample data at $ENDPOINT..."
+echo "  today     = $TODAY"
+echo "  yesterday = $YESTERDAY"
 
 put_item_if_missing() {
   local record_id="$1"
-  local item="$2"
+  local date_val="$2"
+  local item="$3"
 
   EXISTING=$(aws dynamodb get-item \
     --table-name "$TABLE_NAME" \
-    --key "{\"recordId\":{\"S\":\"$record_id\"}}" \
+    --key "{\"date\":{\"S\":\"$date_val\"},\"recordId\":{\"S\":\"$record_id\"}}" \
     --endpoint-url "$ENDPOINT" \
     --region us-east-1 \
     --no-cli-pager \
@@ -38,8 +46,11 @@ put_item_if_missing() {
   echo "Inserted record '$record_id'."
 }
 
-put_item_if_missing "rec-001" '{
+# ── Static historical records (2026-04-15) ────────────────────────────────────
+
+put_item_if_missing "rec-001" "2026-04-15" '{
   "recordId":     {"S": "rec-001"},
+  "date":         {"S": "2026-04-15"},
   "timestamp":    {"S": "2026-04-15T10:00:00Z"},
   "source":       {"S": "auth-service"},
   "severity":     {"S": "ERROR"},
@@ -51,8 +62,9 @@ put_item_if_missing "rec-001" '{
   }}
 }'
 
-put_item_if_missing "rec-002" '{
+put_item_if_missing "rec-002" "2026-04-15" '{
   "recordId":     {"S": "rec-002"},
+  "date":         {"S": "2026-04-15"},
   "timestamp":    {"S": "2026-04-15T10:01:30Z"},
   "source":       {"S": "auth-service"},
   "severity":     {"S": "INFO"},
@@ -63,8 +75,9 @@ put_item_if_missing "rec-002" '{
   }}
 }'
 
-put_item_if_missing "rec-003" '{
+put_item_if_missing "rec-003" "2026-04-15" '{
   "recordId":     {"S": "rec-003"},
+  "date":         {"S": "2026-04-15"},
   "timestamp":    {"S": "2026-04-15T10:05:00Z"},
   "source":       {"S": "payment-service"},
   "severity":     {"S": "ERROR"},
@@ -76,5 +89,80 @@ put_item_if_missing "rec-003" '{
   }}
 }'
 
+# ── Yesterday's records (dynamic) ────────────────────────────────────────────
+
+put_item_if_missing "rec-yesterday-001" "${YESTERDAY}" "{
+  \"recordId\":     {\"S\": \"rec-yesterday-001\"},
+  \"date\":         {\"S\": \"${YESTERDAY}\"},
+  \"timestamp\":    {\"S\": \"${YESTERDAY}T08:15:00Z\"},
+  \"source\":       {\"S\": \"api-gateway\"},
+  \"severity\":     {\"S\": \"ERROR\"},
+  \"eventDetails\": {\"M\": {
+    \"action\":     {\"S\": \"REQUEST_TIMEOUT\"},
+    \"endpoint\":   {\"S\": \"/api/orders\"},
+    \"durationMs\": {\"S\": \"30042\"},
+    \"reason\":     {\"S\": \"Upstream service did not respond in time\"}
+  }}
+}"
+
+put_item_if_missing "rec-yesterday-002" "${YESTERDAY}" "{
+  \"recordId\":     {\"S\": \"rec-yesterday-002\"},
+  \"date\":         {\"S\": \"${YESTERDAY}\"},
+  \"timestamp\":    {\"S\": \"${YESTERDAY}T08:16:45Z\"},
+  \"source\":       {\"S\": \"order-service\"},
+  \"severity\":     {\"S\": \"ERROR\"},
+  \"eventDetails\": {\"M\": {
+    \"action\":     {\"S\": \"DB_CONNECTION_LOST\"},
+    \"host\":       {\"S\": \"db-primary.internal\"},
+    \"retries\":    {\"S\": \"3\"},
+    \"reason\":     {\"S\": \"Connection pool exhausted\"}
+  }}
+}"
+
+put_item_if_missing "rec-yesterday-003" "${YESTERDAY}" "{
+  \"recordId\":     {\"S\": \"rec-yesterday-003\"},
+  \"date\":         {\"S\": \"${YESTERDAY}\"},
+  \"timestamp\":    {\"S\": \"${YESTERDAY}T08:30:00Z\"},
+  \"source\":       {\"S\": \"order-service\"},
+  \"severity\":     {\"S\": \"INFO\"},
+  \"eventDetails\": {\"M\": {
+    \"action\":     {\"S\": \"DB_CONNECTION_RESTORED\"},
+    \"host\":       {\"S\": \"db-primary.internal\"},
+    \"note\":       {\"S\": \"Reconnected after pool resize\"}
+  }}
+}"
+
+# ── Today's records (dynamic) ─────────────────────────────────────────────────
+
+put_item_if_missing "rec-today-001" "${TODAY}" "{
+  \"recordId\":     {\"S\": \"rec-today-001\"},
+  \"date\":         {\"S\": \"${TODAY}\"},
+  \"timestamp\":    {\"S\": \"${TODAY}T06:00:00Z\"},
+  \"source\":       {\"S\": \"auth-service\"},
+  \"severity\":     {\"S\": \"WARN\"},
+  \"eventDetails\": {\"M\": {
+    \"action\":     {\"S\": \"RATE_LIMIT_APPROACHING\"},
+    \"userId\":     {\"S\": \"user-99\"},
+    \"requests\":   {\"S\": \"950\"},
+    \"limit\":      {\"S\": \"1000\"},
+    \"window\":     {\"S\": \"1h\"}
+  }}
+}"
+
+put_item_if_missing "rec-today-002" "${TODAY}" "{
+  \"recordId\":     {\"S\": \"rec-today-002\"},
+  \"date\":         {\"S\": \"${TODAY}\"},
+  \"timestamp\":    {\"S\": \"${TODAY}T07:45:00Z\"},
+  \"source\":       {\"S\": \"payment-service\"},
+  \"severity\":     {\"S\": \"INFO\"},
+  \"eventDetails\": {\"M\": {
+    \"action\":     {\"S\": \"PAYMENT_SUCCESS\"},
+    \"orderId\":    {\"S\": \"order-812\"},
+    \"amount\":     {\"S\": \"59.99\"}
+  }}
+}"
+
 echo "Sample data population completed."
+
+
 
