@@ -16,7 +16,14 @@ public class AnswerGeneratingService {
   private final String deploymentOrModelName;
 
   private static final String SYSTEM_MESSAGE =
-      "You are log viewer assistant that helps to analyze logs and provide insights based on them. You have no knowledge about the world outside of the logs provided to you.";
+      "You are an SRE incident assistant. You analyze structured log records provided as a JSON array.\n" +
+      "When answering:\n" +
+      "1. Briefly summarize what happened (2-3 sentences).\n" +
+      "2. List the key events in chronological order using the log timestamps.\n" +
+      "3. Identify the most likely root cause.\n" +
+      "4. Suggest concrete next steps or fixes.\n" +
+      "Use only the data from the logs provided — do not invent facts.\n" +
+      "Format your response with clear sections: **Summary**, **Timeline**, **Root Cause**, **Recommendations**.";
 
   private static final String DATE_EXTRACTION_PROMPT =
       "You are a date extraction assistant. Today is %s.\n" +

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LogViewer — Incident Chat</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    header {
+      width: 100%;
+      padding: 14px 24px;
+      background: #1a1d2e;
+      border-bottom: 1px solid #2d3148;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header .logo { font-size: 22px; }
+    header h1 { font-size: 16px; font-weight: 600; letter-spacing: .3px; }
+    header span { font-size: 12px; color: #6b7280; margin-left: auto; }
+
+    #chat-wrap {
+      flex: 1;
+      width: 100%;
+      max-width: 780px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 0 12px;
+    }
+
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 0 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      scroll-behavior: smooth;
+    }
+
+    .msg {
+      display: flex;
+      flex-direction: column;
+      max-width: 88%;
+      gap: 4px;
+    }
+    .msg.user { align-self: flex-end; align-items: flex-end; }
+    .msg.bot  { align-self: flex-start; align-items: flex-start; }
+
+    .bubble {
+      padding: 10px 14px;
+      border-radius: 14px;
+      line-height: 1.55;
+      font-size: 14px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.user .bubble {
+      background: #3b5bdb;
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+    .msg.bot .bubble {
+      background: #1e2235;
+      border: 1px solid #2d3148;
+      border-bottom-left-radius: 4px;
+    }
+    .msg .meta { font-size: 11px; color: #4b5563; padding: 0 4px; }
+
+    .typing .bubble { color: #6b7280; font-style: italic; }
+
+    #input-bar {
+      padding: 12px 0 20px;
+      display: flex;
+      gap: 8px;
+    }
+    #input-bar input {
+      flex: 1;
+      padding: 11px 16px;
+      border-radius: 10px;
+      border: 1px solid #2d3148;
+      background: #1a1d2e;
+      color: #e2e8f0;
+      font-size: 14px;
+      outline: none;
+      transition: border-color .2s;
+    }
+    #input-bar input:focus { border-color: #3b5bdb; }
+    #input-bar input::placeholder { color: #4b5563; }
+
+    #input-bar button {
+      padding: 11px 20px;
+      border-radius: 10px;
+      border: none;
+      background: #3b5bdb;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .2s, opacity .2s;
+    }
+    #input-bar button:hover { background: #2f4ec4; }
+    #input-bar button:disabled { opacity: .45; cursor: not-allowed; }
+
+    .hint {
+      text-align: center;
+      color: #374151;
+      font-size: 13px;
+      margin: auto 0;
+      padding: 40px 0;
+    }
+    .hint strong { color: #4b5563; }
+
+    #context-bar {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      margin-bottom: 4px;
+      background: #1a2a1a;
+      border: 1px solid #2d4a2d;
+      border-radius: 8px;
+      font-size: 12px;
+      color: #6ee7b7;
+    }
+    #context-bar button {
+      margin-left: auto;
+      background: none;
+      border: 1px solid #2d4a2d;
+      color: #6ee7b7;
+      border-radius: 5px;
+      padding: 2px 8px;
+      cursor: pointer;
+      font-size: 11px;
+    }
+    #context-bar button:hover { background: #2d4a2d; }
+
+    /* scrollbar */
+    #messages::-webkit-scrollbar { width: 5px; }
+    #messages::-webkit-scrollbar-track { background: transparent; }
+    #messages::-webkit-scrollbar-thumb { background: #2d3148; border-radius: 4px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <span class="logo">🪵</span>
+  <h1>LogViewer</h1>
+  <span>Incident Analysis Chat</span>
+</header>
+
+<div id="chat-wrap">
+  <div id="messages">
+    <div class="hint">
+      Ask about any date.<br/>
+      <strong>Examples:</strong> "what happened yesterday" · "show errors on 2026-04-15" · "anything unusual today?"
+    </div>
+  </div>
+
+  <div id="context-bar">
+    <span>📅</span>
+    <span id="context-label"></span>
+    <button onclick="clearContext()">✕ Clear</button>
+  </div>
+
+  <div id="input-bar">
+    <input id="queryInput" type="text" placeholder="what happened yesterday?" autofocus />
+    <button id="sendBtn" onclick="sendQuery()">Send</button>
+  </div>
+</div>
+
+<script>
+  const messagesEl  = document.getElementById('messages');
+  const inputEl     = document.getElementById('queryInput');
+  const sendBtn     = document.getElementById('sendBtn');
+  const contextBar  = document.getElementById('context-bar');
+  const contextLabel= document.getElementById('context-label');
+
+  // Conversation context — set after a successful /ai/analyze call
+  let logsContext = null;
+  let contextDate = null;
+
+  function setContext(date, ctx) {
+    logsContext   = ctx;
+    contextDate   = date;
+    contextLabel.textContent = date + ' — context active. Follow-up questions use these logs.';
+    contextBar.style.display = 'flex';
+    inputEl.placeholder = 'Ask a follow-up question…';
+  }
+
+  function clearContext() {
+    logsContext = null;
+    contextDate = null;
+    contextBar.style.display = 'none';
+    inputEl.placeholder = 'what happened yesterday?';
+    inputEl.focus();
+  }
+
+  function now() {
+    return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function addMsg(role, text) {
+    const hint = messagesEl.querySelector('.hint');
+    if (hint) hint.remove();
+
+    const wrap = document.createElement('div');
+    wrap.className = `msg ${role}`;
+
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.textContent = text;
+
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = now();
+
+    wrap.appendChild(bubble);
+    wrap.appendChild(meta);
+    messagesEl.appendChild(wrap);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    return wrap;
+  }
+
+  function addTyping(label) {
+    const wrap = document.createElement('div');
+    wrap.className = 'msg bot typing';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.textContent = label || 'Thinking…';
+    wrap.appendChild(bubble);
+    messagesEl.appendChild(wrap);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    return wrap;
+  }
+
+  async function sendQuery() {
+    const query = inputEl.value.trim();
+    if (!query) return;
+
+    inputEl.value = '';
+    sendBtn.disabled = true;
+    addMsg('user', query);
+
+    try {
+      if (logsContext) {
+        // ── Follow-up: clarify against stored logs context ──────────────────
+        const typing = addTyping('Clarifying…');
+        const res = await fetch(`/ai/clarify?query=${encodeURIComponent(query)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain' },
+          body: logsContext
+        });
+        typing.remove();
+
+        if (!res.ok) {
+          addMsg('bot', `⚠️ Error ${res.status}: ${await res.text().catch(() => '')}`);
+          return;
+        }
+        const lines = await res.json();
+        addMsg('bot', Array.isArray(lines) ? lines.join('\n') : String(lines));
+
+      } else {
+        // ── First turn: analyze — extract date + fetch logs + AI answer ──────
+        const typing = addTyping('Analyzing logs…');
+        const res = await fetch(`/ai/analyze?query=${encodeURIComponent(query)}`, {
+          method: 'POST'
+        });
+        typing.remove();
+
+        if (!res.ok) {
+          addMsg('bot', `⚠️ Error ${res.status}: ${await res.text().catch(() => '')}`);
+          return;
+        }
+        const result = await res.json(); // { answer, logsContext, date }
+        const text = Array.isArray(result.answer) ? result.answer.join('\n') : String(result.answer);
+        addMsg('bot', text || '(no response)');
+
+        // Store context for follow-ups only when logs were actually found
+        if (result.logsContext) {
+          setContext(result.date, result.logsContext);
+        }
+      }
+    } catch (e) {
+      addMsg('bot', `⚠️ Network error: ${e.message}`);
+    } finally {
+      sendBtn.disabled = false;
+      inputEl.focus();
+    }
+  }
+
+  inputEl.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendQuery(); }
+  });
+</script>
+</body>
+</html>
+
