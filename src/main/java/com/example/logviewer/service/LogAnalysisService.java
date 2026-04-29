@@ -6,7 +6,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -37,7 +36,7 @@ public class LogAnalysisService {
             return new AnalysisResult(
                     List.of("Could not determine a date from your query. " +
                             "Try 'yesterday', 'today', or a date like 2026-04-15."),
-                    null, null);
+                    null, null, null);
         }
 
         // Step 2 — Fetch matching logs from DynamoDB
@@ -46,18 +45,20 @@ public class LogAnalysisService {
         if (logs.isEmpty()) {
             return new AnalysisResult(
                     List.of("No log records found for " + date + "."),
-                    null, date);
+                    null, date, null);
         }
 
         // Step 3 — Serialize logs as a clean JSON array
         String logsContext = toJsonArray(logs, date);
 
-        // Step 4 — Send to AI, then append the raw logs for self-investigation
+        // Step 4 — Send to AI and return analysis (logs are in logsContext for the frontend to render separately)
         String prompt = "User question: " + query + "\n\nLogs for " + date + ":\n" + logsContext;
-        List<String> answer = new ArrayList<>(answerGeneratingService.answerQuery(prompt));
-        answer.add("\n---\n📋 Retrieved logs (" + logs.size() + " record" + (logs.size() == 1 ? "" : "s") + "):\n" + logsContext);
+        List<String> answer = answerGeneratingService.answerQuery(prompt);
 
-        return new AnalysisResult(answer, logsContext, date);
+        // Step 5 — Generate 3 short follow-up suggestion questions
+        List<String> suggestions = answerGeneratingService.suggestFollowUps(logsContext, date);
+
+        return new AnalysisResult(answer, logsContext, date, suggestions);
     }
 
     /** Converts a list of LogRecords to a pretty-printed JSON array string. */
@@ -68,6 +69,9 @@ public class LogAnalysisService {
             m.put("date", date);
             m.put("timestamp", r.getTimestamp());
             m.put("eventDetails", r.getEventDetails());
+            if (r.getStackTrace() != null && !r.getStackTrace().isBlank()) {
+                m.put("stackTrace", r.getStackTrace());
+            }
             if (r.getAdditionalAttributes() != null && !r.getAdditionalAttributes().isEmpty()) {
                 m.put("additionalAttributes", r.getAdditionalAttributes());
             }
@@ -85,4 +89,3 @@ public class LogAnalysisService {
         }
     }
 }
-

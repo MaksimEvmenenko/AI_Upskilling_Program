@@ -19,7 +19,7 @@ import java.util.UUID;
 @Service
 public class LogRecordService {
 
-    private static final Set<String> FIXED_FIELDS = Set.of("recordId", "date", "timestamp", "eventDetails");
+    private static final Set<String> FIXED_FIELDS = Set.of("recordId", "date", "timestamp", "eventDetails", "stackTrace");
 
     private final LogRecordRepository repository;
 
@@ -106,8 +106,9 @@ public class LogRecordService {
     }
 
     private LogRecord mapToLogRecord(Map<String, AttributeValue> item) {
-        String recordId = stringOf(item.get("recordId"));
+        String recordId  = stringOf(item.get("recordId"));
         String timestamp = stringOf(item.get("timestamp"));
+        String stackTrace = stringOf(item.get("stackTrace"));
         Map<String, Object> eventDetails = mapOf(item.get("eventDetails"));
 
         Map<String, Object> additional = new HashMap<>();
@@ -117,7 +118,9 @@ public class LogRecordService {
             }
         }
 
-        return new LogRecord(recordId, timestamp, eventDetails, additional);
+        LogRecord record = new LogRecord(recordId, timestamp, eventDetails, additional);
+        record.setStackTrace(stackTrace);
+        return record;
     }
 
     private String stringOf(AttributeValue av) {

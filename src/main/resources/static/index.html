@@ -3,293 +3,654 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LogViewer — Incident Chat</title>
+  <title>LogViewer — Incident Analysis</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <!-- marked.js for markdown rendering -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <style>
+    :root {
+      --bg:        #111113;
+      --surface:   #18181b;
+      --surface2:  #1f1f22;
+      --surface3:  #27272a;
+      --border:    #2e2e32;
+      --border2:   #3a3a3f;
+      --text:      #e4e4e7;
+      --text-dim:  #71717a;
+      --text-mute: #3f3f46;
+      --accent:    #6366f1;
+      --accent-h:  #4f52d9;
+      --green:     #4ade80;
+      --green-bg:  #0d1f12;
+      --green-br:  #1a3825;
+      --red:       #f87171;   --red-bg:    #1f1010;  --red-br:    #3a2020;
+      --yellow:    #facc15;   --yellow-bg: #1f1a08;  --yellow-br: #3a3010;
+      --blue:      #93c5fd;   --blue-bg:   #0e1a2a;  --blue-br:   #1e3048;
+      --mono: "JetBrains Mono","Fira Code",monospace;
+      --sans: "Inter",system-ui,sans-serif;
+    }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #0f1117;
-      color: #e2e8f0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
       height: 100dvh;
       display: flex;
       flex-direction: column;
-      align-items: center;
-    }
-
-    header {
-      width: 100%;
-      padding: 14px 24px;
-      background: #1a1d2e;
-      border-bottom: 1px solid #2d3148;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    header .logo { font-size: 22px; }
-    header h1 { font-size: 16px; font-weight: 600; letter-spacing: .3px; }
-    header span { font-size: 12px; color: #6b7280; margin-left: auto; }
-
-    #chat-wrap {
-      flex: 1;
-      width: 100%;
-      max-width: 780px;
-      display: flex;
-      flex-direction: column;
       overflow: hidden;
-      padding: 0 12px;
+      font-size: 13px;
     }
 
+    /* ── Header ── */
+    header {
+      flex-shrink: 0;
+      height: 52px;
+      padding: 0 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 0;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 9px;
+      padding-right: 20px; border-right: 1px solid var(--border); margin-right: 20px;
+    }
+    .brand-icon {
+      width: 28px; height: 28px;
+      background: linear-gradient(135deg, #6366f1 0%, #7c3aed 100%);
+      border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: 14px;
+    }
+    .brand-name { font-size: 14px; font-weight: 700; letter-spacing: -.2px; color: #e0e4ff; }
+    .brand-sep  { font-size: 12px; color: var(--text-dim); margin: 0 4px; }
+    .brand-sub  { font-size: 12px; color: var(--text-dim); font-weight: 500; }
+    .header-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-dim); }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 6px var(--green); }
+
+    .header-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+    #export-btn {
+      display: none;
+      align-items: center; gap: 5px;
+      padding: 5px 12px;
+      background: var(--surface3); border: 1px solid var(--border2);
+      border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--text-dim);
+      cursor: pointer; transition: border-color .15s, color .15s;
+    }
+    #export-btn:hover { border-color: var(--accent); color: var(--text); }
+
+    #context-pill {
+      display: none; align-items: center; gap: 7px;
+      padding: 5px 12px;
+      background: var(--green-bg); border: 1px solid var(--green-br);
+      border-radius: 20px; font-size: 12px; font-weight: 500; color: var(--green);
+    }
+    #context-pill button {
+      background: none; border: none; color: var(--green);
+      cursor: pointer; font-size: 15px; opacity: .6; padding: 0; margin-left: 2px;
+    }
+    #context-pill button:hover { opacity: 1; }
+
+    /* ── Workspace ── */
+    .workspace { flex: 1; display: flex; overflow: hidden; }
+
+    /* ── Panel header ── */
+    .panel-title {
+      flex-shrink: 0; height: 40px; padding: 0 16px;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 8px;
+      font-size: 11px; font-weight: 600; color: var(--text-dim);
+      letter-spacing: .6px; text-transform: uppercase;
+    }
+    .panel-title .icon { font-size: 13px; text-transform: none; }
+    .panel-title .count {
+      margin-left: auto; padding: 2px 9px;
+      background: var(--surface3); border: 1px solid var(--border2);
+      border-radius: 10px; font-size: 11px; font-weight: 500;
+      color: var(--text-dim); text-transform: none; letter-spacing: 0;
+    }
+
+    /* ── Left: Logs panel ── */
+    #logs-panel {
+      width: 48%; border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden; background: var(--bg);
+    }
+
+    /* Stats bar */
+    #stats-bar {
+      display: none; flex-shrink: 0;
+      padding: 8px 14px; gap: 8px;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      align-items: center; flex-wrap: wrap;
+    }
+    .stat-chip {
+      display: flex; align-items: center; gap: 5px;
+      padding: 3px 10px; border-radius: 20px;
+      font-size: 11px; font-weight: 600; cursor: pointer;
+      transition: opacity .15s, transform .1s;
+      border: 1px solid transparent;
+    }
+    .stat-chip:active { transform: scale(.95); }
+    .stat-chip.all   { background: var(--surface3); border-color: var(--border2); color: var(--text-dim); }
+    .stat-chip.error { background: var(--red-bg);    border-color: var(--red-br);    color: var(--red);    }
+    .stat-chip.warn  { background: var(--yellow-bg); border-color: var(--yellow-br); color: var(--yellow); }
+    .stat-chip.info  { background: var(--blue-bg);   border-color: var(--blue-br);   color: var(--blue);  }
+    .stat-chip.active { box-shadow: 0 0 0 2px currentColor; }
+    .stat-chip .chip-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+    #logs-scroll {
+      flex: 1; overflow-y: auto; padding: 14px;
+      display: flex; flex-direction: column; gap: 0;
+    }
+    .log-empty {
+      margin: auto; text-align: center;
+      color: var(--text-mute); font-size: 13px; line-height: 2;
+    }
+    .log-empty .empty-icon { font-size: 28px; display: block; margin-bottom: 8px; opacity: .4; }
+
+    /* ── Timeline ── */
+    .timeline { position: relative; padding-left: 24px; display: flex; flex-direction: column; }
+    .timeline::before {
+      content: ''; position: absolute; left: 7px; top: 10px; bottom: 10px;
+      width: 2px; background: var(--border2); border-radius: 2px;
+    }
+
+    .tl-item { position: relative; margin-bottom: 12px; }
+    .tl-item:last-child { margin-bottom: 0; }
+    .tl-dot {
+      position: absolute; left: -21px; top: 10px;
+      width: 12px; height: 12px; border-radius: 50%;
+      border: 2px solid var(--bg);
+      z-index: 1;
+    }
+    .tl-dot.sev-ERROR  { background: var(--red);    box-shadow: 0 0 8px var(--red);    }
+    .tl-dot.sev-WARN   { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
+    .tl-dot.sev-INFO   { background: var(--blue);   box-shadow: 0 0 8px var(--blue);   }
+    .tl-dot.sev-DEBUG  { background: var(--text-mute); }
+    .tl-dot.sev-NONE   { background: var(--border2); }
+
+    .tl-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 8px; overflow: hidden;
+      transition: border-color .15s;
+    }
+    .tl-card:hover { border-color: var(--border2); }
+
+    .tl-header {
+      padding: 8px 12px; background: var(--surface2);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 8px;
+      cursor: pointer; user-select: none;
+    }
+    .tl-dot-inline {
+      width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+    }
+    .tl-id   { font-family: var(--mono); font-size: 11.5px; font-weight: 500; color: #818cf8; }
+    .tl-time { font-family: var(--mono); font-size: 10.5px; color: var(--text-dim); }
+    .tl-sev  {
+      margin-left: auto; padding: 2px 8px; border-radius: 4px;
+      font-size: 10px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase;
+    }
+    .tl-sev.sev-ERROR  { background: var(--red-bg);    color: var(--red);    border: 1px solid var(--red-br);    }
+    .tl-sev.sev-WARN   { background: var(--yellow-bg); color: var(--yellow); border: 1px solid var(--yellow-br); }
+    .tl-sev.sev-INFO   { background: var(--blue-bg);   color: var(--blue);   border: 1px solid var(--blue-br);  }
+    .tl-sev.sev-DEBUG  { background: var(--surface3);  color: var(--text-dim); border: 1px solid var(--border2);}
+    .tl-toggle { margin-left: 6px; color: var(--text-mute); font-size: 10px; transition: transform .2s; }
+    .tl-action { padding: 6px 12px; font-family: var(--mono); font-size: 11.5px; color: var(--text-dim); border-bottom: 1px solid var(--border); }
+
+    .tl-stacktrace {
+      padding: 8px 12px;
+      font-family: var(--mono); font-size: 10.5px; line-height: 1.7;
+      color: var(--red); background: var(--red-bg);
+      border-top: 1px solid var(--red-br);
+      white-space: pre-wrap; word-break: break-all;
+    }
+
+    .tl-body { display: none; }
+    .tl-body.open { display: block; }
+    .tl-body pre {
+      font-family: var(--mono); font-size: 11px; line-height: 1.6;
+      color: #8892b0; padding: 10px 14px; white-space: pre; overflow-x: auto;
+    }
+
+    /* ── Right: Chat panel ── */
+    #chat-panel { flex: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
     #messages {
-      flex: 1;
-      overflow-y: auto;
-      padding: 20px 0 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      scroll-behavior: smooth;
+      flex: 1; overflow-y: auto; padding: 18px 16px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .hint {
+      margin: auto; text-align: center;
+      color: var(--text-mute); font-size: 13px; line-height: 2;
+    }
+    .hint .hint-icon { font-size: 32px; display: block; margin-bottom: 12px; }
+    .hint strong { color: var(--text-dim); display: block; font-size: 14px; margin-bottom: 6px; font-weight: 600; }
+    .hint code {
+      font-family: var(--mono); font-size: 11.5px;
+      background: var(--surface2); border: 1px solid var(--border);
+      padding: 2px 7px; border-radius: 4px; color: #818cf8;
+      display: inline-block; margin: 2px 0;
     }
 
-    .msg {
-      display: flex;
-      flex-direction: column;
-      max-width: 88%;
-      gap: 4px;
-    }
+    .msg { display: flex; flex-direction: column; max-width: 92%; gap: 4px; }
     .msg.user { align-self: flex-end; align-items: flex-end; }
     .msg.bot  { align-self: flex-start; align-items: flex-start; }
-
     .bubble {
-      padding: 10px 14px;
-      border-radius: 14px;
-      line-height: 1.55;
-      font-size: 14px;
-      white-space: pre-wrap;
-      word-break: break-word;
+      padding: 11px 15px; border-radius: 12px;
+      line-height: 1.65; font-size: 13px; word-break: break-word;
     }
-    .msg.user .bubble {
-      background: #3b5bdb;
-      color: #fff;
-      border-bottom-right-radius: 4px;
+    .msg.user .bubble { background: var(--accent); color: #fff; border-bottom-right-radius: 3px; white-space: pre-wrap; }
+    .msg.bot  .bubble {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-bottom-left-radius: 3px; color: var(--text);
     }
-    .msg.bot .bubble {
-      background: #1e2235;
-      border: 1px solid #2d3148;
-      border-bottom-left-radius: 4px;
-    }
-    .msg .meta { font-size: 11px; color: #4b5563; padding: 0 4px; }
+    /* Markdown styles inside bot bubble */
+    .msg.bot .bubble h2,.msg.bot .bubble h3 { font-size: 13px; font-weight: 700; margin: 10px 0 4px; color: #c4c7ff; }
+    .msg.bot .bubble h2:first-child, .msg.bot .bubble h3:first-child { margin-top: 0; }
+    .msg.bot .bubble p  { margin-bottom: 8px; }
+    .msg.bot .bubble p:last-child { margin-bottom: 0; }
+    .msg.bot .bubble ul,.msg.bot .bubble ol { padding-left: 18px; margin-bottom: 8px; }
+    .msg.bot .bubble li { margin-bottom: 3px; }
+    .msg.bot .bubble strong { color: #c4c7ff; font-weight: 600; }
+    .msg.bot .bubble code { font-family: var(--mono); font-size: 11px; background: var(--surface3); padding: 1px 5px; border-radius: 3px; }
+    .msg.bot .bubble hr { border: none; border-top: 1px solid var(--border2); margin: 10px 0; }
 
-    .typing .bubble { color: #6b7280; font-style: italic; }
+    .msg .meta {
+      font-size: 10.5px; color: var(--text-mute); padding: 0 3px;
+      display: flex; align-items: center; gap: 5px;
+    }
+    .msg.bot  .meta::before { content: '🤖'; font-size: 10px; }
+    .msg.user .meta::after  { content: '👤'; font-size: 10px; }
+    .typing .bubble { color: var(--text-dim); font-style: italic; }
+    .typing .bubble::after {
+      content: ''; display: inline-block;
+      width: 4px; height: 4px; border-radius: 50%;
+      background: var(--text-dim); margin-left: 6px;
+      animation: blink 1s infinite;
+    }
+    @keyframes blink { 0%,100%{opacity:.2} 50%{opacity:1} }
 
+    /* Suggestion chips */
+    .suggestions {
+      align-self: flex-start;
+      display: flex; flex-wrap: wrap; gap: 6px;
+      padding: 2px 0 4px;
+      max-width: 92%;
+    }
+    .suggestions-label { width: 100%; font-size: 11px; color: var(--text-mute); margin-bottom: 2px; }
+    .sug-chip {
+      padding: 5px 12px; border-radius: 20px;
+      background: var(--surface3); border: 1px solid var(--border2);
+      color: var(--text-dim); font-size: 12px; cursor: pointer;
+      transition: border-color .15s, color .15s, transform .1s;
+    }
+    .sug-chip:hover { border-color: var(--accent); color: var(--text); }
+    .sug-chip:active { transform: scale(.96); }
+
+    /* Input bar */
     #input-bar {
-      padding: 12px 0 20px;
-      display: flex;
-      gap: 8px;
+      flex-shrink: 0; padding: 10px 14px 14px;
+      border-top: 1px solid var(--border); background: var(--surface);
+      display: flex; gap: 8px;
     }
     #input-bar input {
-      flex: 1;
-      padding: 11px 16px;
-      border-radius: 10px;
-      border: 1px solid #2d3148;
-      background: #1a1d2e;
-      color: #e2e8f0;
-      font-size: 14px;
-      outline: none;
-      transition: border-color .2s;
+      flex: 1; padding: 10px 14px; border-radius: 8px;
+      border: 1px solid var(--border2); background: var(--bg); color: var(--text);
+      font-size: 13px; font-family: var(--sans); outline: none;
+      transition: border-color .2s, box-shadow .2s;
     }
-    #input-bar input:focus { border-color: #3b5bdb; }
-    #input-bar input::placeholder { color: #4b5563; }
+    #input-bar input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(99,102,241,.12); }
+    #input-bar input::placeholder { color: var(--text-mute); }
+    #send-btn {
+      padding: 10px 18px; border-radius: 8px; border: none;
+      background: var(--accent); color: #fff;
+      font-size: 13px; font-weight: 600; font-family: var(--sans);
+      cursor: pointer; transition: background .15s, opacity .15s, transform .1s; white-space: nowrap;
+    }
+    #send-btn:hover   { background: var(--accent-h); }
+    #send-btn:active  { transform: scale(.97); }
+    #send-btn:disabled{ opacity: .35; cursor: not-allowed; transform: none; }
 
-    #input-bar button {
-      padding: 11px 20px;
-      border-radius: 10px;
-      border: none;
-      background: #3b5bdb;
-      color: #fff;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background .2s, opacity .2s;
-    }
-    #input-bar button:hover { background: #2f4ec4; }
-    #input-bar button:disabled { opacity: .45; cursor: not-allowed; }
-
-    .hint {
-      text-align: center;
-      color: #374151;
-      font-size: 13px;
-      margin: auto 0;
-      padding: 40px 0;
-    }
-    .hint strong { color: #4b5563; }
-
-    #context-bar {
-      display: none;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 10px;
-      margin-bottom: 4px;
-      background: #1a2a1a;
-      border: 1px solid #2d4a2d;
-      border-radius: 8px;
-      font-size: 12px;
-      color: #6ee7b7;
-    }
-    #context-bar button {
-      margin-left: auto;
-      background: none;
-      border: 1px solid #2d4a2d;
-      color: #6ee7b7;
-      border-radius: 5px;
-      padding: 2px 8px;
-      cursor: pointer;
-      font-size: 11px;
-    }
-    #context-bar button:hover { background: #2d4a2d; }
-
-    /* scrollbar */
-    #messages::-webkit-scrollbar { width: 5px; }
-    #messages::-webkit-scrollbar-track { background: transparent; }
-    #messages::-webkit-scrollbar-thumb { background: #2d3148; border-radius: 4px; }
+    /* Scrollbars */
+    #logs-scroll::-webkit-scrollbar, #messages::-webkit-scrollbar { width: 4px; }
+    #logs-scroll::-webkit-scrollbar-thumb, #messages::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 4px; }
+    .tl-body pre::-webkit-scrollbar { height: 3px; }
+    .tl-body pre::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
   </style>
 </head>
 <body>
 
 <header>
-  <span class="logo">🪵</span>
-  <h1>LogViewer</h1>
-  <span>Incident Analysis Chat</span>
+  <div class="brand">
+    <div class="brand-icon">🪵</div>
+    <span class="brand-name">LogViewer</span>
+    <span class="brand-sep">/</span>
+    <span class="brand-sub">Incident Analysis</span>
+  </div>
+  <div class="header-meta">
+    <span class="dot"></span>
+    <span>DynamoDB Local</span>
+  </div>
+  <div class="header-actions">
+    <button id="export-btn" onclick="exportReport()">⬇ Export Report</button>
+    <div id="context-pill">
+      <span>📅</span>
+      <span id="context-label"></span>
+      <button onclick="clearContext()" title="Clear">✕</button>
+    </div>
+  </div>
 </header>
 
-<div id="chat-wrap">
-  <div id="messages">
-    <div class="hint">
-      Ask about any date.<br/>
-      <strong>Examples:</strong> "what happened yesterday" · "show errors on 2026-04-15" · "anything unusual today?"
+<div class="workspace">
+
+  <!-- Left: Timeline -->
+  <div id="logs-panel">
+    <div class="panel-title">
+      <span class="icon">📋</span> Incident Timeline
+      <span class="count" id="log-count">—</span>
+    </div>
+    <div id="stats-bar">
+      <span class="stat-chip all active" data-filter="ALL" onclick="filterLogs(this)">
+        <span class="chip-dot"></span> All <span id="cnt-all">0</span>
+      </span>
+      <span class="stat-chip error" data-filter="ERROR" onclick="filterLogs(this)">
+        <span class="chip-dot"></span> Error <span id="cnt-error">0</span>
+      </span>
+      <span class="stat-chip warn" data-filter="WARN" onclick="filterLogs(this)">
+        <span class="chip-dot"></span> Warn <span id="cnt-warn">0</span>
+      </span>
+      <span class="stat-chip info" data-filter="INFO" onclick="filterLogs(this)">
+        <span class="chip-dot"></span> Info <span id="cnt-info">0</span>
+      </span>
+    </div>
+    <div id="logs-scroll">
+      <div class="log-empty">
+        <span class="empty-icon">🗂</span>
+        Timeline will appear here<br/>after your first query.
+      </div>
     </div>
   </div>
 
-  <div id="context-bar">
-    <span>📅</span>
-    <span id="context-label"></span>
-    <button onclick="clearContext()">✕ Clear</button>
-  </div>
-
-  <div id="input-bar">
-    <input id="queryInput" type="text" placeholder="what happened yesterday?" autofocus />
-    <button id="sendBtn" onclick="sendQuery()">Send</button>
+  <!-- Right: Chat -->
+  <div id="chat-panel">
+    <div class="panel-title"><span class="icon">🤖</span> AI Analysis</div>
+    <div id="messages">
+      <div class="hint">
+        <span class="hint-icon">🔍</span>
+        <strong>Ask about any date</strong>
+        <code>what happened yesterday?</code>
+        <code>show errors on 2026-04-15</code>
+        <code>anything unusual today?</code>
+      </div>
+    </div>
+    <div id="input-bar">
+      <input id="queryInput" type="text" placeholder="Ask about a date or describe an incident…" autofocus />
+      <button id="send-btn" onclick="sendQuery()">Send ↵</button>
+    </div>
   </div>
 </div>
 
 <script>
-  const messagesEl  = document.getElementById('messages');
-  const inputEl     = document.getElementById('queryInput');
-  const sendBtn     = document.getElementById('sendBtn');
-  const contextBar  = document.getElementById('context-bar');
-  const contextLabel= document.getElementById('context-label');
+  // Configure marked
+  marked.setOptions({ breaks: true, gfm: true });
 
-  // Conversation context — set after a successful /ai/analyze call
+  const messagesEl   = document.getElementById('messages');
+  const logsScroll   = document.getElementById('logs-scroll');
+  const logCountEl   = document.getElementById('log-count');
+  const statsBar     = document.getElementById('stats-bar');
+  const inputEl      = document.getElementById('queryInput');
+  const sendBtn      = document.getElementById('send-btn');
+  const contextPill  = document.getElementById('context-pill');
+  const contextLabel = document.getElementById('context-label');
+  const exportBtn    = document.getElementById('export-btn');
+
   let logsContext = null;
-  let contextDate = null;
+  let currentDate = null;
+  let lastAiAnswer = '';
+  let activeFilter = 'ALL';
 
+  // ── Context ──────────────────────────────────────────────────────────────
   function setContext(date, ctx) {
-    logsContext   = ctx;
-    contextDate   = date;
-    contextLabel.textContent = date + ' — context active. Follow-up questions use these logs.';
-    contextBar.style.display = 'flex';
-    inputEl.placeholder = 'Ask a follow-up question…';
+    logsContext = ctx; currentDate = date;
+    contextLabel.textContent = date + '  ·  follow-up mode';
+    contextPill.style.display = 'flex';
+    exportBtn.style.display = 'flex';
+    inputEl.placeholder = 'Ask a follow-up question about these logs…';
   }
 
   function clearContext() {
-    logsContext = null;
-    contextDate = null;
-    contextBar.style.display = 'none';
-    inputEl.placeholder = 'what happened yesterday?';
+    logsContext = null; currentDate = null; lastAiAnswer = '';
+    contextPill.style.display = 'none';
+    exportBtn.style.display = 'none';
+    inputEl.placeholder = 'Ask about a date or describe an incident…';
+    logsScroll.innerHTML = '<div class="log-empty"><span class="empty-icon">🗂</span>Timeline will appear here<br/>after your first query.</div>';
+    logCountEl.textContent = '—';
+    statsBar.style.display = 'none';
+    activeFilter = 'ALL';
     inputEl.focus();
   }
 
-  function now() {
-    return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  // ── Filter ────────────────────────────────────────────────────────────────
+  function filterLogs(chip) {
+    document.querySelectorAll('.stat-chip').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    activeFilter = chip.dataset.filter;
+    document.querySelectorAll('.tl-item').forEach(item => {
+      const sev = item.dataset.severity || 'NONE';
+      item.style.display = (activeFilter === 'ALL' || sev === activeFilter) ? '' : 'none';
+    });
   }
 
-  function addMsg(role, text) {
-    const hint = messagesEl.querySelector('.hint');
-    if (hint) hint.remove();
+  // ── Timeline rendering ────────────────────────────────────────────────────
+  function renderLogs(logsJson, date) {
+    logsScroll.innerHTML = '';
+    let records;
+    try { records = JSON.parse(logsJson); } catch { records = null; }
 
-    const wrap = document.createElement('div');
-    wrap.className = `msg ${role}`;
+    if (!records || !records.length) {
+      logsScroll.innerHTML = '<div class="log-empty"><span class="empty-icon">🗂</span>No records found.</div>';
+      logCountEl.textContent = '0';
+      statsBar.style.display = 'none';
+      return;
+    }
 
-    const bubble = document.createElement('div');
-    bubble.className = 'bubble';
-    bubble.textContent = text;
+    // Sort by timestamp
+    records.sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''));
 
-    const meta = document.createElement('div');
-    meta.className = 'meta';
-    meta.textContent = now();
+    // Count severities
+    const counts = { ERROR: 0, WARN: 0, INFO: 0 };
+    records.forEach(r => {
+      const s = (r.eventDetails && r.eventDetails.severity)
+             || (r.additionalAttributes && r.additionalAttributes.severity)
+             || r.severity || '';
+      if (counts[s] !== undefined) counts[s]++;
+    });
+    document.getElementById('cnt-all').textContent   = records.length;
+    document.getElementById('cnt-error').textContent = counts.ERROR;
+    document.getElementById('cnt-warn').textContent  = counts.WARN;
+    document.getElementById('cnt-info').textContent  = counts.INFO;
 
-    wrap.appendChild(bubble);
-    wrap.appendChild(meta);
+    logCountEl.textContent = records.length + (records.length === 1 ? ' event' : ' events');
+    statsBar.style.display = 'flex';
+
+    const timeline = document.createElement('div');
+    timeline.className = 'timeline';
+
+    records.forEach(rec => {
+      const sev = (rec.eventDetails && rec.eventDetails.severity)
+        || (rec.additionalAttributes && rec.additionalAttributes.severity)
+        || rec.severity || 'NONE';
+      const action = rec.eventDetails && rec.eventDetails.action ? rec.eventDetails.action : '';
+      const timeStr = rec.timestamp ? rec.timestamp.replace('T', ' ').replace('Z', ' UTC') : rec.date || '';
+
+      const item = document.createElement('div');
+      item.className = 'tl-item';
+      item.dataset.severity = sev;
+
+      // Timeline dot
+      const dot = document.createElement('div');
+      dot.className = `tl-dot sev-${sev}`;
+
+      // Card
+      const card = document.createElement('div');
+      card.className = 'tl-card';
+
+      // Inline colored dot
+      const dotColor = { ERROR: 'var(--red)', WARN: 'var(--yellow)', INFO: 'var(--blue)' }[sev] || 'var(--text-mute)';
+
+      const hdr = document.createElement('div');
+      hdr.className = 'tl-header';
+      hdr.innerHTML =
+        `<span class="tl-dot-inline" style="background:${dotColor}"></span>` +
+        `<span class="tl-id">${rec.recordId || '—'}</span>` +
+        `<span class="tl-time">${timeStr}</span>` +
+        (sev && sev !== 'NONE' ? `<span class="tl-sev sev-${sev}">${sev}</span>` : '') +
+        `<span class="tl-toggle">▶</span>`;
+
+      if (action) {
+        const act = document.createElement('div');
+        act.className = 'tl-action';
+        act.textContent = action;
+        card.appendChild(act);
+      }
+
+      // Stack trace — shown for ERROR cards, always visible (not inside collapsible)
+      const stackTrace = rec.stackTrace || (rec.additionalAttributes && rec.additionalAttributes.stackTrace);
+      if (stackTrace && sev === 'ERROR') {
+        const st = document.createElement('div');
+        st.className = 'tl-stacktrace';
+        st.textContent = stackTrace;
+        card.appendChild(st);
+      }
+
+      const body = document.createElement('div');
+      body.className = 'tl-body';
+      const pre = document.createElement('pre');
+      pre.textContent = JSON.stringify(rec, null, 2);
+      body.appendChild(pre);
+
+      hdr.addEventListener('click', () => {
+        const open = body.classList.toggle('open');
+        hdr.querySelector('.tl-toggle').style.transform = open ? 'rotate(90deg)' : '';
+      });
+
+      card.appendChild(hdr);
+      card.appendChild(body);
+      item.appendChild(dot);
+      item.appendChild(card);
+      timeline.appendChild(item);
+    });
+
+    logsScroll.appendChild(timeline);
+  }
+
+  // ── Chat helpers ──────────────────────────────────────────────────────────
+  function ts() { return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+
+  function addMsg(role, text, isMarkdown = false) {
+    messagesEl.querySelector('.hint')?.remove();
+    const wrap   = document.createElement('div'); wrap.className = `msg ${role}`;
+    const bubble = document.createElement('div'); bubble.className = 'bubble';
+    if (isMarkdown) bubble.innerHTML = marked.parse(text);
+    else bubble.textContent = text;
+    const meta = document.createElement('div'); meta.className = 'meta';
+    meta.textContent = ts();
+    wrap.appendChild(bubble); wrap.appendChild(meta);
     messagesEl.appendChild(wrap);
     messagesEl.scrollTop = messagesEl.scrollHeight;
-    return wrap;
+  }
+
+  function addSuggestions(suggestions) {
+    if (!suggestions || !suggestions.length) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'suggestions';
+    const lbl = document.createElement('span');
+    lbl.className = 'suggestions-label';
+    lbl.textContent = '💡 Suggested follow-ups:';
+    wrap.appendChild(lbl);
+    suggestions.forEach(q => {
+      const chip = document.createElement('button');
+      chip.className = 'sug-chip';
+      chip.textContent = q;
+      chip.onclick = () => { inputEl.value = q; inputEl.focus(); };
+      wrap.appendChild(chip);
+    });
+    messagesEl.appendChild(wrap);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
   }
 
   function addTyping(label) {
-    const wrap = document.createElement('div');
-    wrap.className = 'msg bot typing';
-    const bubble = document.createElement('div');
-    bubble.className = 'bubble';
-    bubble.textContent = label || 'Thinking…';
+    const wrap = document.createElement('div'); wrap.className = 'msg bot typing';
+    const bubble = document.createElement('div'); bubble.className = 'bubble';
+    bubble.textContent = label || 'Analyzing…';
     wrap.appendChild(bubble);
     messagesEl.appendChild(wrap);
     messagesEl.scrollTop = messagesEl.scrollHeight;
     return wrap;
   }
 
+  // ── Export ────────────────────────────────────────────────────────────────
+  function exportReport() {
+    const md = [
+      `# Incident Report — ${currentDate}`,
+      `> Generated by LogViewer on ${new Date().toLocaleString()}`,
+      '',
+      '## AI Analysis',
+      lastAiAnswer,
+      '',
+      '## Retrieved Logs',
+      '```json',
+      logsContext || '',
+      '```'
+    ].join('\n');
+
+    const blob = new Blob([md], { type: 'text/markdown' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `incident-report-${currentDate}.md`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  // ── Main ──────────────────────────────────────────────────────────────────
   async function sendQuery() {
     const query = inputEl.value.trim();
     if (!query) return;
-
     inputEl.value = '';
     sendBtn.disabled = true;
     addMsg('user', query);
 
     try {
       if (logsContext) {
-        // ── Follow-up: clarify against stored logs context ──────────────────
-        const typing = addTyping('Clarifying…');
+        const typing = addTyping('Clarifying based on retrieved logs…');
         const res = await fetch(`/ai/clarify?query=${encodeURIComponent(query)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain' },
-          body: logsContext
+          method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: logsContext
         });
         typing.remove();
-
-        if (!res.ok) {
-          addMsg('bot', `⚠️ Error ${res.status}: ${await res.text().catch(() => '')}`);
-          return;
-        }
+        if (!res.ok) { addMsg('bot', `⚠️ Error ${res.status}: ${await res.text().catch(() => '')}`); return; }
         const lines = await res.json();
-        addMsg('bot', Array.isArray(lines) ? lines.join('\n') : String(lines));
+        const text = Array.isArray(lines) ? lines.join('\n') : String(lines);
+        lastAiAnswer = text;
+        addMsg('bot', text, true);
 
       } else {
-        // ── First turn: analyze — extract date + fetch logs + AI answer ──────
-        const typing = addTyping('Analyzing logs…');
-        const res = await fetch(`/ai/analyze?query=${encodeURIComponent(query)}`, {
-          method: 'POST'
-        });
+        const typing = addTyping('Extracting date and fetching logs…');
+        const res = await fetch(`/ai/analyze?query=${encodeURIComponent(query)}`, { method: 'POST' });
         typing.remove();
+        if (!res.ok) { addMsg('bot', `⚠️ Error ${res.status}: ${await res.text().catch(() => '')}`); return; }
 
-        if (!res.ok) {
-          addMsg('bot', `⚠️ Error ${res.status}: ${await res.text().catch(() => '')}`);
-          return;
-        }
-        const result = await res.json(); // { answer, logsContext, date }
+        const result = await res.json(); // { answer, logsContext, date, suggestions }
         const text = Array.isArray(result.answer) ? result.answer.join('\n') : String(result.answer);
-        addMsg('bot', text || '(no response)');
+        lastAiAnswer = text;
+        addMsg('bot', text, true);
 
-        // Store context for follow-ups only when logs were actually found
+        if (result.suggestions && result.suggestions.length) {
+          addSuggestions(result.suggestions);
+        }
+
         if (result.logsContext) {
+          renderLogs(result.logsContext, result.date);
           setContext(result.date, result.logsContext);
         }
       }

@@ -8,6 +8,7 @@ public class LogRecord {
     private String timestamp;
     private Map<String, Object> eventDetails;
     private Map<String, Object> additionalAttributes;
+    private String stackTrace;
 
     public LogRecord() {}
 
@@ -51,5 +52,13 @@ public class LogRecord {
 
     public void setAdditionalAttributes(Map<String, Object> additionalAttributes) {
         this.additionalAttributes = additionalAttributes;
+    }
+
+    public String getStackTrace() {
+        return stackTrace;
+    }
+
+    public void setStackTrace(String stackTrace) {
+        this.stackTrace = stackTrace;
     }
 }

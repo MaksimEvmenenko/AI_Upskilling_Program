@@ -9,6 +9,6 @@ import java.util.List;
 public record AnalysisResult(
         List<String> answer,
         String logsContext,
-        String date
+        String date,
+        List<String> suggestions
 ) {}
-

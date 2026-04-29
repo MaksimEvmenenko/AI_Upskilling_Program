@@ -26,10 +26,25 @@ public class AnswerGeneratingService {
       "Format your response with clear sections: **Summary**, **Timeline**, **Root Cause**, **Recommendations**.";
 
   private static final String DATE_EXTRACTION_PROMPT =
-      "You are a date extraction assistant. Today is %s.\n" +
-      "Extract the date the user is referring to and return ONLY a date in YYYY-MM-DD format — nothing else, no explanation.\n" +
-      "Examples: 'yesterday' → %s, 'today' → %s, 'last Monday' → resolve relative to today.\n" +
-      "If no date can be determined, return exactly: UNKNOWN";
+      "You are a date extraction assistant. Today is %s (yesterday was %s).\n" +
+      "Your ONLY job: find any time reference in the user's message and return a YYYY-MM-DD date.\n" +
+      "Rules:\n" +
+      "- Return ONLY the date string, nothing else.\n" +
+      "- The date word may be anywhere in the sentence — extract it even from questions.\n" +
+      "- 'today' or 'now' → %s\n" +
+      "- 'yesterday' → %s\n" +
+      "- Relative: 'last Monday', '3 days ago', 'this week' → resolve relative to today.\n" +
+      "- Absolute: '2026-04-15', 'April 15' → return that date.\n" +
+      "- If NO time reference exists at all, return exactly: UNKNOWN\n" +
+      "Examples:\n" +
+      "  'anything unusual today?' → %s\n" +
+      "  'what happened yesterday?' → %s\n" +
+      "  'show errors on 2026-04-15' → 2026-04-15\n" +
+      "  'tell me a joke' → UNKNOWN";
+
+  private static final String SUGGESTIONS_PROMPT =
+      "You are an SRE assistant. Given these log records, generate exactly 3 short follow-up questions " +
+      "an engineer might ask next. Return ONLY the 3 questions, one per line, no numbering, no explanation.";
 
   public AnswerGeneratingService(
       OpenAIAsyncClient client,
@@ -66,7 +81,12 @@ public class AnswerGeneratingService {
   public String extractDate(String query) {
     LocalDate today = LocalDate.now();
     String systemPrompt = String.format(DATE_EXTRACTION_PROMPT,
-        today, today.minusDays(1), today);
+        today,                    // "Today is %s"
+        today.minusDays(1),       // "(yesterday was %s)"
+        today,                    // "'today' or 'now' → %s"
+        today.minusDays(1),       // "'yesterday' → %s"
+        today,                    // "anything unusual today?' → %s"
+        today.minusDays(1));      // "what happened yesterday?' → %s"
 
     ChatCompletions completion = client.getChatCompletions(
         deploymentOrModelName,
@@ -83,5 +103,38 @@ public class AnswerGeneratingService {
         ? completion.getChoices().get(0).getMessage().getContent()
         : null;
     return result != null ? result.trim() : "UNKNOWN";
+  }
+
+  /**
+   * Generates 3 short follow-up question suggestions based on the fetched logs.
+   * Returns an empty list on any failure so the UI degrades gracefully.
+   */
+  public List<String> suggestFollowUps(String logsContext, String date) {
+    try {
+      String userMsg = "Logs for " + date + ":\n" + logsContext;
+      ChatCompletions completion = client.getChatCompletions(
+          deploymentOrModelName,
+          new ChatCompletionsOptions(List.of(
+              new ChatRequestSystemMessage(SUGGESTIONS_PROMPT),
+              new ChatRequestUserMessage(userMsg)))
+              .setTemperature(0.7)
+              .setMaxTokens(120))
+          .block();
+
+      if (completion == null || completion.getChoices() == null || completion.getChoices().isEmpty()) {
+        return List.of();
+      }
+      String content = completion.getChoices().get(0).getMessage() != null
+          ? completion.getChoices().get(0).getMessage().getContent() : "";
+      if (content == null || content.isBlank()) return List.of();
+
+      return java.util.Arrays.stream(content.split("\n"))
+          .map(String::trim)
+          .filter(s -> !s.isBlank())
+          .limit(3)
+          .toList();
+    } catch (Exception e) {
+      return List.of();
+    }
   }
 }
